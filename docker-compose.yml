@@ -1,0 +1,126 @@
+services:
+  php_arkivo:
+    container_name: php_arkivo
+    image: itarkivo/php:8.3-fpm-alpine-xdebug
+    volumes:
+      - ./commerce:/var/www/html
+      - ./.docker/config/php/php.ini:/usr/local/etc/php/conf.d/project-configuration.ini
+      - ./.docker/config/mail/msmtprc:/etc/msmtprc
+    ports:
+      - "9000:9000"
+    depends_on:
+      - valkey_arkivo
+      - mariadb_arkivo
+      - rabbitmq_arkivo
+      - opensearch_arkivo
+      - mail_arkivo
+    networks:
+      - arkivo_net_services
+
+  mail_arkivo:
+    container_name: mail_arkivo
+    image: mtsmfm/mailcatcher:latest
+    ports:
+      - "1025:1025"
+      - "1080:1080"
+    networks:
+      - arkivo_net_services
+
+  opensearch_arkivo:
+    build:
+      context: .
+      dockerfile: .docker/config/opensearch/Dockerfile
+    container_name: opensearch_arkivo
+    environment:
+      - cluster.name=arkivo-docker-cluster
+      - node.name=opensearch-node1
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - DISABLE_SECURITY_PLUGIN=true
+      - OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch_data_arkivo:/usr/share/opensearch/data
+    networks:
+      - arkivo_net_services
+
+  opensearch_dashboards_arkivo:
+    image: opensearchproject/opensearch-dashboards:2.19.0
+    container_name: opensearch_dashboards_arkivo
+    ports:
+      - "5601:5601"
+    environment:
+      - OPENSEARCH_HOSTS=http://opensearch_arkivo:9200
+      - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true
+    depends_on:
+      - opensearch_arkivo
+    networks:
+      - arkivo_net_services
+
+  mariadb_arkivo:
+    image: mariadb:11.4
+    container_name: mariadb_arkivo
+    environment:
+      - MARIADB_ROOT_PASSWORD=magento2
+      - MARIADB_DATABASE=magento2
+      - MARIADB_USER=magento2
+      - MARIADB_PASSWORD=magento2
+    ports:
+      - "3306:3306"
+    volumes:
+      - mariadb_arkivo_data:/var/lib/mysql
+      - ./.docker/config/mariadb/conf.d/nginx.cnf:/etc/mysql/conf.d/nginx.cnf
+      - ./.docker/config/mariadb/dump:/dump
+    networks:
+        - arkivo_net_services
+
+  valkey_arkivo:
+    image: valkey/valkey:8.1.0-alpine
+    container_name: valkey_arkivo
+    ports:
+      - "6379:6379"
+    networks:
+      - arkivo_net_services
+
+  rabbitmq_arkivo:
+    image: rabbitmq:4.2-management-alpine
+    container_name: rabbitmq_arkivo
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - arkivo_net_services
+
+  nginx_arkivo:
+    image: nginx:1.28-alpine
+    container_name: nginx_arkivo
+    entrypoint: [ "sh", "/etc/nginx/entrypoint.sh" ]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./commerce:/var/www/html
+      - ./.docker/config/nginx/entrypoint.sh:/etc/nginx/entrypoint.sh
+      - ./.docker/config/nginx/nginx.conf:/etc/nginx/conf.d/default.conf
+      - ./.docker/config/nginx/ssl-self-signed.conf:/etc/nginx/snippets/ssl-self-signed.conf
+    depends_on:
+      - php_arkivo
+    networks:
+      - arkivo_net_services
+
+networks:
+  arkivo_net_services:
+    driver: bridge
+
+volumes:
+  opensearch_data_arkivo:
+  mariadb_arkivo_data:
